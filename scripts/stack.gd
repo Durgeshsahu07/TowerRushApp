@@ -27,7 +27,7 @@ const ROPE_LENGTH := (RIGHT_EDGE - LEFT_EDGE - BASE_WIDTH) * 0.5 / sin(SWING_AMP
 const MAX_SWING_SPEED := 1.67
 const SETTLE_TIME := 0.22
 const DROP_TIMEOUT := 4.6
-const LIVE_FLOORS := 2
+const LIVE_FLOORS := 4
 const MAX_HISTORY := 36
 const DEFLECTED_FLOORS := 8
 const MAX_LOAD_LEAN := deg_to_rad(3.4)
@@ -117,8 +117,7 @@ func reset_run(daily: bool, seed_value: int, difficulty := Stability.Level.EASY)
 	var base := _create_floor(Transform2D(0.0, Vector2(CENTER, BLOCK_HEIGHT * 0.5)), 0, true)
 	base.checkpoint_here()
 	landed.append(base)
-	if _difficulty != Stability.Level.EASY:
-		_load_history.append(base.checkpoint)
+	_load_history.append(base.checkpoint)
 	_reset_camera()
 	_spawn_next()
 
@@ -192,7 +191,7 @@ func _evaluate_drop(delta: float) -> void:
 	var offset := _falling.position - support.position
 	var contacts := _falling.get_colliding_bodies()
 	var touching_support := support in contacts
-	if _difficulty != Stability.Level.EASY and not _hit_support:
+	if not _hit_support:
 		if touching_support:
 			_hit_support = true
 			var impact := clampf(_approach_speed / 1100.0, 0.0, 1.0)
@@ -206,7 +205,7 @@ func _evaluate_drop(delta: float) -> void:
 		impacted.emit()
 
 	# Contact, geometry and low motion must agree before a placement counts.
-	var supported := touching_support and offset.y < -BLOCK_HEIGHT * 0.72 and absf(offset.x) < BASE_WIDTH * 0.55
+	var supported := touching_support and offset.y < -BLOCK_HEIGHT * 0.72 and absf(offset.x) < BASE_WIDTH * 0.49
 	if supported and _is_calm(_falling) and _upper_tower_is_calm():
 		_settled_for += delta
 		if _settled_for >= SETTLE_TIME:
@@ -268,29 +267,18 @@ func _land() -> void:
 
 
 func _accept_structural_load() -> bool:
-	var poses: Array[Transform2D] = []
-	var first_floor := 0
-	if _difficulty == Stability.Level.EASY:
-		# The anchor and up to two moving supports carry the new floor in Easy.
-		var first := maxi(0, landed.size() - Stability.EASY_LOAD_FLOORS)
-		first_floor = landed[first].floor_index
-		for i in range(first, landed.size()):
-			poses.append(landed[i].transform)
-	else:
-		poses = _load_history.duplicate()
-		# Include the settled poses of the bodies that moved during this impact.
-		for i in range(maxi(1, landed.size() - LIVE_FLOORS), landed.size()):
-			var floor := landed[i]
-			poses[floor.floor_index] = floor.transform
+	var poses: Array[Transform2D] = _load_history.duplicate()
+	# Include the settled poses of the bodies that moved during this impact.
+	for i in range(maxi(1, landed.size() - LIVE_FLOORS), landed.size()):
+		var floor := landed[i]
+		poses[floor.floor_index] = floor.transform
 	poses.append(_falling.transform)
 	var load := Stability.assess(poses, Floor.SIZE, _difficulty)
-	load.support_floor += first_floor
 	if load.utilization >= Stability.FAILURE_LOAD:
 		_start_structural_collapse(load)
 		return false
-	if _difficulty != Stability.Level.EASY:
-		_load_history = poses
-		structural_load = load
+	_load_history = poses
+	structural_load = load
 	return true
 
 
@@ -323,6 +311,8 @@ func _begin_collapse_view(first_unstable: int) -> void:
 	_failed = true
 	active = false
 	combo = 0
+	if failure_support_floor < 0 and first_unstable > 0 and first_unstable < landed.size():
+		failure_support_floor = landed[first_unstable - 1].floor_index
 	_fall_shot = FallShot.TOP
 	_shot_age = 0.0
 	_shake_age = 0.29
@@ -459,8 +449,7 @@ func _process(delta: float) -> void:
 	_shake_age = maxf(0.0, _shake_age - delta)
 	var strength := _shake_age * 31.0
 	camera.offset = Vector2(sin(_shake_age * 174.0), cos(_shake_age * 137.0)) * strength
-	if _difficulty != Stability.Level.EASY:
-		_update_load_deflection(delta)
+	_update_load_deflection(delta)
 	queue_redraw()
 
 

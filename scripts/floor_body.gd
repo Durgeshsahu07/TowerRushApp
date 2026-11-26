@@ -14,8 +14,8 @@ var _ground_shift := Vector2.ZERO
 
 func _init() -> void:
 	gravity_scale = 3.2
-	linear_damp = 0.65
-	angular_damp = 1.5
+	linear_damp = 0.25
+	angular_damp = 0.65
 	continuous_cd = CCD_MODE_CAST_SHAPE
 	contact_monitor = true
 	max_contacts_reported = 8
@@ -26,10 +26,10 @@ func _init() -> void:
 
 
 func become_support() -> void:
-	# A settled floor carries the tower. Its extra inertia absorbs the next impact.
-	mass = 3.5
-	linear_damp = 1.8
-	angular_damp = 2.6
+	# Settled floors keep equal mass so center-of-gravity and tipping torques stay accurate.
+	mass = 1.0
+	linear_damp = 0.45
+	angular_damp = 0.95
 
 
 func roof_y() -> float:

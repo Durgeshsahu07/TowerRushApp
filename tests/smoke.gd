@@ -127,7 +127,8 @@ func _check_leaning_stack(stack: Node) -> void:
 	rng.seed = 5012
 	for i in 40:
 		var top: Floor = stack.landed.back()
-		var aim := clampf(top.position.x + rng.randf_range(-77.0, 27.0), stack.LEFT_EDGE + stack.BASE_WIDTH * 0.5, stack.RIGHT_EDGE - stack.BASE_WIDTH * 0.5)
+		var target_x: float = stack.CENTER + rng.randf_range(-42.0, 42.0)
+		var aim := clampf(target_x, top.position.x - 65.0, top.position.x + 65.0)
 		var cost := INF
 		var release_frame := 0
 		for step in ceili(TAU * 60.0 / stack.speed):
@@ -144,14 +145,23 @@ func _check_leaning_stack(stack: Node) -> void:
 		await _wait_for_drop(stack)
 		if stack.score != i + 1:
 			break
-	_check(stack.score == 40 and not stack._failed, "timed drops with a persistent lean survive beyond the earlier collapse")
+	_check(stack.score == 40 and not stack._failed, "a tall stack with balanced center of gravity survives 40 timed drops")
+
+	stack.reset_run(false, 0)
+	for i in 12:
+		var top: Floor = stack.landed.back()
+		_release(stack, clampf(top.position.x + 70.0, stack.LEFT_EDGE + stack.BASE_WIDTH * 0.5, stack.RIGHT_EDGE - stack.BASE_WIDTH * 0.5) - top.position.x)
+		await _wait_for_drop(stack)
+		if stack._failed:
+			break
+	_check(stack._failed and stack.failure_support_floor == 0, "a persistent one-sided lean tips when its center of gravity leaves the base")
 
 
 func _check_early_tipping() -> void:
 	var stack := StackScene.instantiate()
 	root.add_child(stack)
 	for level in [Stability.Level.EASY, Stability.Level.MEDIUM, Stability.Level.HARD]:
-		for offsets: Array in [[200.0, 264.0], [175.0, 264.0, 264.0], [-200.0, -264.0]]:
+		for offsets: Array in [[200.0, 264.0], [150.0, 230.0, 320.0], [-200.0, -264.0]]:
 			stack.reset_run(false, 0, level)
 			for offset: float in offsets:
 				stack.moving.position.x = stack.CENTER + offset - stack.BASE_WIDTH * 0.5
@@ -182,21 +192,24 @@ func _check_joint_loads() -> void:
 	var aligned := Stability.assess(poses, Floor.SIZE, Stability.Level.HARD)
 	_check(is_zero_approx(aligned.utilization), "a fully aligned tall Hard tower has no eccentric load")
 
-	# The only off-center joint is below all 150 aligned floors and outside the body cache.
-	for i in range(11, poses.size()):
-		poses[i].origin.x += 95.0
+	# Shift floors above joint 10 so their center of gravity is eccentric, then push it past the edge.
+	for i in range(11, 25):
+		poses[i].origin.x += 120.0
+	for i in range(25, poses.size()):
+		poses[i].origin.x += 250.0
+	var easy := Stability.assess(poses, Floor.SIZE, Stability.Level.EASY)
 	var medium := Stability.assess(poses, Floor.SIZE, Stability.Level.MEDIUM)
-	var medium_short := Stability.assess(poses.slice(0, 23), Floor.SIZE, Stability.Level.MEDIUM)
 	var hard := Stability.assess(poses, Floor.SIZE, Stability.Level.HARD)
-	var hard_short := Stability.assess(poses.slice(0, 23), Floor.SIZE, Stability.Level.HARD)
-	_check(medium_short.support_floor == 10 and medium_short.utilization > 0.0, "Medium checks a misaligned joint more than ten floors below the top")
-	_check(medium.support_floor == 10 and medium.utilization > medium_short.utilization + 0.10, "Medium keeps loading an old joint as centered floors are added above it")
-	_check(hard.support_floor == 10 and hard.direction > 0.0 and hard.utilization >= Stability.FAILURE_LOAD and hard_short.utilization < Stability.WARNING_LOAD, "Hard's full load grows until an old weak joint tips toward the overhang")
-	_check(is_zero_approx(Stability.assess(poses, Floor.SIZE, Stability.Level.EASY).utilization), "Easy ignores weaknesses below the upper load-bearing joints")
+	var short_poses := poses.slice(0, 25)
+	var easy_short := Stability.assess(short_poses, Floor.SIZE, Stability.Level.EASY)
+	_check(easy_short.support_floor <= 10 and easy_short.utilization < Stability.FAILURE_LOAD, "a sub-tower whose center of gravity is inside support stays standing")
+	_check(easy.support_floor == 10 and easy.direction > 0.0 and easy.utilization >= Stability.FAILURE_LOAD, "Easy tips at joint 10 once the upper center of gravity leaves its support")
+	_check(hard.utilization > medium.utilization and medium.utilization > easy.utilization, "stricter difficulties leave less margin for an eccentric center of gravity")
+
 	for i in range(11, poses.size()):
-		poses[i].origin.x = -135.0
+		poses[i].origin.x = -245.0
 	var left_lean := Stability.assess(poses, Floor.SIZE, Stability.Level.MEDIUM)
-	_check(left_lean.support_floor == 10 and left_lean.direction < 0.0 and left_lean.utilization >= Stability.FAILURE_LOAD, "a severe old offset can eventually topple a tall Medium tower toward either side")
+	_check(left_lean.support_floor == 10 and left_lean.direction < 0.0 and left_lean.utilization >= Stability.FAILURE_LOAD, "an overhanging center of gravity topples the tower toward either side")
 
 
 func _check_structural_runs() -> void:
@@ -206,20 +219,23 @@ func _check_structural_runs() -> void:
 	stack.missed.connect(func(): finished.append(stack.score))
 	for level in [Stability.Level.MEDIUM, Stability.Level.HARD]:
 		stack.reset_run(false, 0, level)
-		_release(stack, 102.0)
+		_release(stack, 165.0 if level == Stability.Level.MEDIUM else 102.0)
 		await _wait_for_drop(stack)
 		var foundation_risk: float = stack.structural_load.utilization
 		_check(stack.score == 1 and foundation_risk > 0.0, "an offset drop can settle and record a weak foundation")
-		for i in 60:
-			if stack._failed:
-				break
-			_release(stack)
-			await _wait_for_drop(stack)
 		if level == Stability.Level.MEDIUM:
-			_check(stack.score == 61 and not stack._failed and stack.structural_load.support_floor == 0 and stack.structural_load.utilization > foundation_risk, "Medium keeps a moderately offset base loaded during a long real run")
+			for i in 12:
+				_release(stack)
+				await _wait_for_drop(stack)
+			_check(stack.score == 13 and not stack._failed and stack.structural_load.support_floor == 0, "Medium keeps a balanced offset base standing")
 			await _check_load_deflection(stack)
 		else:
-			_check(stack._failed and stack.failure_support_floor == 0 and stack.score > 18, "Hard collapses at a loaded low joint after many centered drops")
+			for i in 15:
+				if stack._failed:
+					break
+				_release(stack, 32.0)
+				await _wait_for_drop(stack)
+			_check(stack._failed and stack.failure_support_floor == 0 and stack.score >= 3, "Hard collapses at the loaded base once the leaning center of gravity leaves support")
 			var top: Floor = stack.landed.back()
 			var checkpoint := top.checkpoint
 			var score_before_continue: int = stack.score
@@ -271,7 +287,7 @@ func _check_load_deflection(stack: Node) -> void:
 		kick = maxf(kick, stack._load_lean_velocity)
 		if stack.can_accept_tap() or stack._failed:
 			break
-	_check(stack.score == 62 and stack.combo > 0 and kick > 0.025, "a centered landing makes the preloaded tower wobble and still earns its perfect")
+	_check(stack.score == 14 and stack.combo > 0 and kick > 0.025, "a centered landing makes the preloaded tower wobble and still earns its perfect")
 
 
 func _check_zones() -> void:
