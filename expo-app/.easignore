@@ -1,0 +1,15 @@
+/node_modules
+/.expo
+/.git
+/android
+/ios
+/dist
+/credentials.json
+*.keystore
+*.jks
+*.log
+
+/.env
+/.env.*
+/.npmrc
+*.apk
